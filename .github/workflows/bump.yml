@@ -1,0 +1,47 @@
+name: Bump Casks
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: tap-bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Check Game Releases & Bump Casks
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Fetch latest game releases and render Casks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/bump-casks.sh
+
+      - name: Commit and push updated Casks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$(git status --porcelain Casks/)" ]]; then
+            printf 'All Casks are already up to date.\n'
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/*.rb
+          changed="$(git diff --cached --name-only Casks/ | sed 's|^Casks/||; s|\.rb$||' | paste -sd ', ' -)"
+          git commit -m "chore(casks): bump ${changed}"
+
+          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.https://github.com/.extraheader=${auth_header}" push origin HEAD:main
